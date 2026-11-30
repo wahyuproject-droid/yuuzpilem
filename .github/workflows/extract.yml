@@ -1,94 +1,57 @@
 
-name: YuuZFilm Auto Extract
+name: ValoraFilm Full Auto Extract
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'YuuZFilm-Providers-Settings.zip'
   workflow_dispatch:
 
 permissions:
-  contents: write
-
-concurrency:
-  group: yuuzfilm-extract
-  cancel-in-progress: false
+  contents: read
 
 jobs:
   extract:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: main
 
-      - name: Auto Extract ZIP
-        shell: bash
+      - name: Full Extract ZIP
         run: |
           python3 <<'PY'
           import zipfile
-          import pathlib
-          import tempfile
-          import shutil
+          from pathlib import Path
+          import stat
 
-          archive = pathlib.Path(
-              "YuuZFilm-Providers-Settings.zip"
+          archive = Path(
+              "valorafilm-providers-main (2).zip"
           )
 
-          if not archive.exists():
+          if not archive.is_file():
               raise SystemExit("ZIP tidak ditemukan")
 
-          allowed = {
-              "index.html",
-              "manifest.json",
-              "README.md",
-              "api/catalog.js"
-          }
+          with zipfile.ZipFile(archive) as z:
+              if z.testzip() is not None:
+                  raise SystemExit("ZIP rusak")
 
-          with tempfile.TemporaryDirectory() as tmp:
-              with zipfile.ZipFile(archive) as z:
-                  if z.testzip() is not None:
-                      raise SystemExit("ZIP rusak")
+              for item in z.infolist():
+                  p = Path(item.filename)
+                  if (
+                      p.is_absolute()
+                      or ".." in p.parts
+                      or stat.S_ISLNK(item.external_attr >> 16)
+                  ):
+                      raise SystemExit("Path tidak aman")
 
-                  if set(z.namelist()) != allowed:
-                      raise SystemExit("Struktur ZIP tidak sesuai")
+              z.extractall("extracted")
 
-                  z.extractall(tmp)
-
-              for name in allowed:
-                  source = pathlib.Path(tmp) / name
-                  target = pathlib.Path(name)
-                  target.parent.mkdir(
-                      parents=True, exist_ok=True
-                  )
-                  shutil.copy2(source, target)
-
-          archive.unlink()
-          print("YuuZFilm berhasil diekstrak")
+          print("Full extract berhasil")
           PY
 
-      - name: Validate Source
-        run: |
-          test -f index.html
-          test -f manifest.json
-          test -f api/catalog.js
-          node --check api/catalog.js
-          python3 -m json.tool manifest.json > /dev/null
-
-      - name: Commit and Push
-        run: |
-          git config user.name "YuuZFilm Bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-
-          if git diff --cached --quiet; then
-            echo "Tidak ada perubahan"
-          else
-            git commit -m "Auto extract YuuZFilm"
-            git push origin HEAD:main
-          fi
+      - name: Upload Extracted Source
+        uses: actions/upload-artifact@v4
+        with:
+          name: ValoraFilm-Full-Source
+          path: extracted/
+          include-hidden-files: true
+          retention-days: 7
